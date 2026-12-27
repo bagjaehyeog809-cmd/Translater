@@ -6,7 +6,7 @@ import 'package:record/record.dart';
 import 'package:whisper_ggml/whisper_ggml.dart';
 
 void main() => runApp(MaterialApp(
-      title: '오프라인 번역기',
+      title: '한국어 번역기',
       theme: ThemeData(colorSchemeSeed: const Color(0xFF1F5F8B)),
       home: const Home(),
     ));
@@ -28,7 +28,7 @@ class _HomeState extends State<Home> {
   final _models = OnDeviceTranslatorModelManager();
   final _input = TextEditingController();
 
-  TranslateLanguage _target = TranslateLanguage.english;
+  TranslateLanguage? _extra; // 추가로 받을 언어
   String _output = '', _status = '처음에는 인터넷을 켜고 ↓ 버튼을 눌러주세요';
   bool _recording = false, _busy = false;
 
@@ -48,7 +48,7 @@ class _HomeState extends State<Home> {
 
   Future<void> _download() => _run('언어 파일 받는 중 (몇 분 걸릴 수 있어요)', () async {
         await _whisper.downloadModel(_model);
-        for (final code in {'ko', 'en', 'ja', 'zh', 'fr', 'es', _target.bcpCode}) {
+        for (final code in {'ko', 'en', 'ja', 'zh', 'fr', 'es', if (_extra != null) _extra!.bcpCode}) {
           if (await _models.isModelDownloaded(code)) continue;
           if (!await _models.downloadModel(code, isWifiRequired: false)) {
             throw '${names[code] ?? code} 다운로드 실패';
@@ -57,7 +57,7 @@ class _HomeState extends State<Home> {
         _status = '준비 완료! 이제 오프라인에서 쓸 수 있어요';
       });
 
-  // 한국어면 선택한 언어로, 다른 언어면 한국어로 번역
+  // 외국어를 한국어로 번역
   Future<void> _translate() async {
     final text = _input.text.trim();
     if (text.isEmpty) return;
@@ -68,7 +68,11 @@ class _HomeState extends State<Home> {
       _status = '언어를 알아내지 못했어요. 조금 더 길게 말해 주세요';
       return;
     }
-    final target = source == TranslateLanguage.korean ? _target : TranslateLanguage.korean;
+    if (source == TranslateLanguage.korean) {
+      _status = '이미 한국어예요';
+      return;
+    }
+    const target = TranslateLanguage.korean;
     for (final l in [source, target]) {
       if (!await _models.isModelDownloaded(l.bcpCode)) {
         _status = '${label(l)} 파일이 없어요. 목록에서 고른 뒤 ↓ 버튼을 눌러주세요';
@@ -120,7 +124,7 @@ class _HomeState extends State<Home> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('오프라인 번역기'), actions: [
+      appBar: AppBar(title: const Text('한국어 번역기'), actions: [
         IconButton(onPressed: _busy ? null : _download, icon: const Icon(Icons.download), tooltip: '언어 파일 받기'),
       ]),
       body: SafeArea(
@@ -129,17 +133,18 @@ class _HomeState extends State<Home> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             DropdownButton<TranslateLanguage>(
               isExpanded: true,
-              value: _target,
+              value: _extra,
+              hint: const Text('다른 언어 추가 (고른 뒤 ↓ 버튼)'),
               items: [
                 for (final l in TranslateLanguage.values)
-                  if (l != TranslateLanguage.korean) DropdownMenuItem(value: l, child: Text('한국어 ↔ ${label(l)}')),
+                  if (!['ko', 'en', 'ja', 'zh', 'fr', 'es'].contains(l.bcpCode)) DropdownMenuItem(value: l, child: Text(label(l))),
               ],
-              onChanged: (l) => setState(() => _target = l!),
+              onChanged: (l) => setState(() => _extra = l),
             ),
             TextField(
               controller: _input,
               maxLines: 3,
-              decoration: const InputDecoration(hintText: '마이크를 누르고 말하거나 여기에 입력하세요'),
+              decoration: const InputDecoration(hintText: '마이크를 누르고 외국어를 들려주거나 입력하세요'),
             ),
             TextButton(
               onPressed: _busy ? null : () => _run('번역하는 중', _translate),
