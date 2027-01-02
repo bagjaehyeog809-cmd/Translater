@@ -14,6 +14,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+      - name: Android 라이선스 동의와 NDK 설치
+        run: |
+          SDK="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDK" --licenses > /dev/null
+          yes | "$SDK" --channel=3 "ndk;29.0.13113456" > /dev/null
       - run: |
           flutter create --platforms=android translator
           cp main.dart translator/lib/main.dart
