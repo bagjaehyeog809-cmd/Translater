@@ -75,7 +75,7 @@ class _HomeState extends State<Home> {
     const target = TranslateLanguage.korean;
     for (final l in [source, target]) {
       if (!await _models.isModelDownloaded(l.bcpCode)) {
-        _status = '${label(l)} 파일이 없어요. 목록에서 고른 뒤 ↓ 버튼을 눌러주세요';
+        _status = '${label(l)} 파일이 없어요. ↓ 버튼으로 받아주세요 (추가 언어는 목록에서 먼저 선택)';
         return;
       }
     }
@@ -89,16 +89,21 @@ class _HomeState extends State<Home> {
 
   Future<void> _toggleMic() async {
     if (!_recording) {
-      if (!await _recorder.hasPermission()) {
-        setState(() => _status = '설정에서 마이크 권한을 허용해 주세요');
-        return;
-      }
-      final dir = await getTemporaryDirectory();
-      await _recorder.start(
-        const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1),
-        path: '${dir.path}/voice.wav',
-      );
-      setState(() => _recording = true);
+      await _run('녹음 준비 중', () async {
+        if (!await _recorder.hasPermission()) {
+          _status = '설정에서 마이크 권한을 허용해 주세요';
+          return;
+        }
+        final dir = await getTemporaryDirectory();
+        await _recorder.start(
+          const RecordConfig(encoder: AudioEncoder.wav, sampleRate: 16000, numChannels: 1),
+          path: '${dir.path}/voice.wav',
+        );
+        _recording = true;
+        _input.clear();
+        _output = '';
+        _status = '듣고 있어요. 끝나면 ■ 버튼을 누르세요';
+      });
       return;
     }
     final path = await _recorder.stop();
@@ -107,7 +112,12 @@ class _HomeState extends State<Home> {
     await _run('듣고 번역하는 중', () async {
       final result = await _whisper.transcribe(model: _model, audioPath: path, lang: 'auto');
       if (result == null) throw '음성 인식 실패 (↓ 버튼으로 파일을 받았는지 확인해 주세요)';
-      _input.text = result.transcription.text.trim();
+      // [BLANK_AUDIO], (음악) 같은 소음 표시는 지워요
+      _input.text = result.transcription.text.replaceAll(RegExp(r'\[[^\]]*\]|\([^)]*\)'), '').trim();
+      if (_input.text.isEmpty) {
+        _status = '말소리를 못 들었어요. 다시 시도해 주세요';
+        return;
+      }
       await _translate();
     });
   }
@@ -125,7 +135,7 @@ class _HomeState extends State<Home> {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('한국어 번역기'), actions: [
-        IconButton(onPressed: _busy ? null : _download, icon: const Icon(Icons.download), tooltip: '언어 파일 받기'),
+        IconButton(onPressed: _busy || _recording ? null : _download, icon: const Icon(Icons.download), tooltip: '언어 파일 받기'),
       ]),
       body: SafeArea(
         child: Padding(
@@ -147,7 +157,7 @@ class _HomeState extends State<Home> {
               decoration: const InputDecoration(hintText: '마이크를 누르고 외국어를 들려주거나 입력하세요'),
             ),
             TextButton(
-              onPressed: _busy ? null : () => _run('번역하는 중', _translate),
+              onPressed: _busy || _recording ? null : () => _run('번역하는 중', _translate),
               child: const Text('번역하기'),
             ),
             Expanded(
